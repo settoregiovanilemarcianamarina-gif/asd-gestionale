@@ -1,0 +1,18 @@
+# ============================================================
+# STEP 5 — Configurazione Netlify
+# ============================================================
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Redirect necessario per le SPA con React Router: qualsiasi rotta
+# non corrispondente a un file statico viene servita da index.html,
+# lasciando che sia React Router a gestire il routing lato client.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[build.environment]
+  NODE_VERSION = "20"

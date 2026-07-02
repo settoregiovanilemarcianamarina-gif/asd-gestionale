@@ -1,0 +1,115 @@
+rules_version = '2';
+
+// ============================================================
+// STEP 1 — Security Rules Gestionale ASD Marciana Marnina
+// Logica: Admin vede tutto, Genitore vede SOLO i dati dei propri
+// figli/pagamenti/ordini. Conformità GDPR by design.
+// ============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------
+    // FUNZIONI HELPER
+    // ------------------------------------------------------
+
+    // Legge il documento utente collegato all'uid loggato
+    function datiUtente() {
+      return get(/databases/$(database)/documents/utenti/$(request.auth.uid)).data;
+    }
+
+    // True se l'utente loggato ha ruolo "admin"
+    function isAdmin() {
+      return request.auth != null &&
+             exists(/databases/$(database)/documents/utenti/$(request.auth.uid)) &&
+             datiUtente().ruolo == 'admin';
+    }
+
+    // True se l'utente è autenticato (base minima)
+    function isAutenticato() {
+      return request.auth != null;
+    }
+
+    // True se l'atleta risulta collegato al genitore loggato
+    function isGenitoreDiAtleta(atletaData) {
+      return isAutenticato() &&
+             atletaData.genitoriUid is list &&
+             request.auth.uid in atletaData.genitoriUid;
+    }
+
+    // ------------------------------------------------------
+    // COLLEZIONE: utenti
+    // Ogni utente legge/scrive solo il proprio profilo.
+    // L'admin può leggere/scrivere tutti i profili (gestione utenze).
+    // ------------------------------------------------------
+    match /utenti/{uid} {
+      allow read: if isAutenticato() && (request.auth.uid == uid || isAdmin());
+      allow update: if isAutenticato() && (request.auth.uid == uid || isAdmin());
+      allow create, delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------
+    // COLLEZIONE: config_societa
+    // Lettura pubblica per gli utenti autenticati, scrittura solo admin.
+    // ------------------------------------------------------
+    match /config_societa/{docId} {
+      allow read: if isAutenticato();
+      allow write: if isAdmin();
+    }
+
+    // ------------------------------------------------------
+    // COLLEZIONE: atleti
+    // Admin: accesso completo.
+    // Genitore: SOLO lettura dei documenti dove compare nel campo
+    // "genitoriUid" — mai scrittura diretta (gestita da admin/Cloud Function
+    // per garantire integrità dei dati sportivi/medici).
+    // ------------------------------------------------------
+    match /atleti/{atletaId} {
+      allow read: if isAdmin() || isGenitoreDiAtleta(resource.data);
+      allow write: if isAdmin();
+    }
+
+    // ------------------------------------------------------
+    // COLLEZIONE: movimenti_cassa
+    // Dati finanziari sensibili della società: accesso esclusivo admin
+    // dal client. I pagamenti online (Stripe/PayPal) vengono scritti da
+    // una Cloud Function con Admin SDK, che ignora queste regole per
+    // design: nessun client (nemmeno un genitore) può quindi creare o
+    // falsificare un movimento di cassa.
+    // I genitori non devono vedere il bilancio interno della ASD.
+    // ------------------------------------------------------
+    match /movimenti_cassa/{movimentoId} {
+      allow read, write: if isAdmin();
+    }
+
+    // ------------------------------------------------------
+    // COLLEZIONE: magazzino
+    // Catalogo shop: lettura per tutti gli utenti autenticati (serve per
+    // navigare lo shop tifosi), scrittura solo admin.
+    // ------------------------------------------------------
+    match /magazzino/{articoloId} {
+      allow read: if isAutenticato();
+      allow write: if isAdmin();
+    }
+
+    // ------------------------------------------------------
+    // COLLEZIONE: ordini
+    // Ogni genitore/tifoso vede e crea solo i PROPRI ordini.
+    // L'admin vede/gestisce tutti gli ordini (evasione shop).
+    // ------------------------------------------------------
+    match /ordini/{ordineId} {
+      allow read: if isAdmin() ||
+                     (isAutenticato() && resource.data.utenteUid == request.auth.uid);
+      allow create: if isAutenticato() && request.resource.data.utenteUid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------
+    // DEFAULT DENY
+    // Qualsiasi collezione non esplicitamente elencata sopra è bloccata.
+    // ------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

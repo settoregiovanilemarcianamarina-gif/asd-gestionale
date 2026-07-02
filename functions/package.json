@@ -1,0 +1,12 @@
+{
+  "name": "asd-gestionale-functions",
+  "description": "Cloud Functions per pagamenti Stripe/PayPal — ASD Marciana Marnina",
+  "engines": { "node": "20" },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.1.0",
+    "firebase-functions": "^5.0.0",
+    "stripe": "^15.7.0"
+  },
+  "private": true
+}
